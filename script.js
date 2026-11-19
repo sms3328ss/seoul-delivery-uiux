@@ -1,5 +1,5 @@
 'use strict';
-// 5~7주차 기능을 보존하고 9주차 폼, 10주차 메뉴·내역을 연결합니다.
+// 배송 연습 흐름과 저장 구조를 유지하고, 접근성 및 공통 UI 동작을 연결합니다.
 const $ = (selector) => document.querySelector(selector);
 const deliveryForm = $('#delivery-form');
 const emailInput = $('#email');
@@ -31,6 +31,8 @@ function checkEmail() {
   const value = emailInput.value.trim();
   const valid = emailPattern.test(value) && value.length <= 100;
   emailInput.setAttribute('aria-invalid', String(!valid));
+  // 키보드로 누른 버튼이 비활성화되기 전에 다음 위치를 알려 줍니다.
+  if (valid && document.activeElement === emailCheck) emailInput.focus();
   emailCheck.disabled = valid;
   emailCheck.textContent = valid ? '확인 완료' : '이메일 형식 확인';
   setEmailStatus(valid ? '조건 충족: 이메일 형식입니다. 실제 발송하지 않습니다.' : '오류: 예시 이메일 형식을 확인해 주세요. 예: student@example.com', valid ? 'success' : 'error');
@@ -41,6 +43,9 @@ function checkEmail() {
 function clearFieldError(field) {
   field.removeAttribute('aria-invalid');
   if (field === errorField) {
+    const descriptions = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== formError.id);
+    if (descriptions.length) field.setAttribute('aria-describedby', descriptions.join(' '));
+    else field.removeAttribute('aria-describedby');
     formError.hidden = true;
     formError.textContent = '';
     errorField = null;
@@ -67,29 +72,53 @@ emailInput.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') { event.preventDefault(); checkEmail(); }
 });
 
-// 기존 탭: 좌우 화살표, Home, End 키 지원
-const tabButtons = [...document.querySelectorAll('[role="tab"]')];
-function selectTab(selected) {
-  tabButtons.forEach((button) => {
-    const active = button === selected;
-    button.setAttribute('aria-selected', String(active));
-    button.classList.toggle('active', active);
-    button.tabIndex = active ? 0 : -1;
-    document.getElementById(button.getAttribute('aria-controls')).hidden = !active;
+// 12주차 공통 UI: 각 컨테이너 안에서만 초점과 상태를 이동합니다.
+function moveComponentFocus(event, elements, index, previousKey, nextKey) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  let next;
+  if (event.key === nextKey) next = (index + 1) % elements.length;
+  else if (event.key === previousKey) next = (index + elements.length - 1) % elements.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = elements.length - 1;
+  else return null;
+  event.preventDefault();
+  return elements[next];
+}
+function initTabs(group) {
+  const tabList = group.querySelector(':scope > [role="tablist"]');
+  const entries = [...tabList.querySelectorAll(':scope > [role="tab"]')].map((tab) => ({
+    tab, panel: document.getElementById(tab.getAttribute('aria-controls'))
+  }));
+  if (!entries.length || entries.some(({ panel }) => !panel || panel.parentElement !== group)) return;
+  const buttons = entries.map(({ tab }) => tab);
+  function selectTab(selected) {
+    entries.forEach(({ tab, panel }) => {
+      const active = tab === selected;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      panel.hidden = !active;
+    });
+  }
+  buttons.forEach((button, index) => {
+    button.addEventListener('click', () => selectTab(button));
+    button.addEventListener('keydown', (event) => {
+      const next = moveComponentFocus(event, buttons, index, 'ArrowLeft', 'ArrowRight');
+      if (next) { selectTab(next); next.focus(); }
+    });
+  });
+  selectTab(buttons.find((tab) => tab.getAttribute('aria-selected') === 'true') || buttons[0]);
+}
+function initAccordion(group) {
+  const summaries = [...group.querySelectorAll(':scope > details > summary')];
+  summaries.forEach((summary, index) => {
+    summary.addEventListener('keydown', (event) => {
+      // Tab, Shift+Tab, Enter와 Space는 브라우저 기본 동작을 그대로 사용합니다.
+      moveComponentFocus(event, summaries, index, 'ArrowUp', 'ArrowDown')?.focus();
+    });
   });
 }
-tabButtons.forEach((button, index) => {
-  button.addEventListener('click', () => selectTab(button));
-  button.addEventListener('keydown', (event) => {
-    let next;
-    if (event.key === 'ArrowRight') next = (index + 1) % tabButtons.length;
-    else if (event.key === 'ArrowLeft') next = (index + tabButtons.length - 1) % tabButtons.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = tabButtons.length - 1;
-    else return;
-    event.preventDefault(); selectTab(tabButtons[next]); tabButtons[next].focus();
-  });
-});
+document.querySelectorAll('[data-tabs]').forEach(initTabs);
+document.querySelectorAll('[data-accordion]').forEach(initAccordion);
 function updateTypeHint() {
   const messages = {
     document: '조건 충족: 서류를 선택했습니다. 봉투에 넣고 젖지 않도록 포장합니다.',
@@ -144,15 +173,18 @@ function validateForm() {
   const invalid = checks.find((item) => !item[1]);
   if (invalid) {
     if (currentStep !== 1) showStep(1);
+    if (errorField && errorField !== invalid[0]) clearFieldError(errorField);
     errorField = invalid[0];
     errorField.setAttribute('aria-invalid', 'true');
-    formError.textContent = '오류: ' + invalid[2];
+    const descriptions = new Set((errorField.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
+    descriptions.add(formError.id);
+    errorField.setAttribute('aria-describedby', [...descriptions].join(' '));
     formError.hidden = false;
+    formError.textContent = '오류: ' + invalid[2];
     errorField.focus();
     return false;
   }
-  formError.hidden = true;
-  errorField = null;
+  if (errorField) clearFieldError(errorField);
   return true;
 }
 function collectValues() {
@@ -258,7 +290,7 @@ $('#restart-button').addEventListener('click', () => {
   if (saving) return;
   deliveryForm.reset();
   deliveryForm.querySelectorAll('[aria-invalid]').forEach((field) => field.removeAttribute('aria-invalid'));
-  formError.textContent = ''; formError.hidden = true; errorField = null;
+  if (errorField) clearFieldError(errorField);
   resetEmail(false); syncCare(); updateCounts(); updateTypeHint();
   ['review-title-value', 'review-type', 'review-route', 'review-email', 'review-memo', 'review-care', 'complete-summary'].forEach((id) => { document.getElementById(id).textContent = ''; });
   setSaveStatus('최종 확정 시 이 브라우저의 연습 내역에 저장합니다.', 'neutral');
@@ -328,7 +360,19 @@ function syncCurrentMenu() {
   menuOpen = false; syncMenu();
 }
 menuToggle.addEventListener('click', () => { menuOpen = !menuOpen; syncMenu(); });
-menuLinks.forEach((link) => link.addEventListener('click', () => { menuOpen = false; syncMenu(); }));
+// 기본 해시 이동과 브라우저 기록을 유지하면서 읽기·Tab 시작 위치도 이동합니다.
+document.querySelectorAll('a[href^="#"]').forEach((link) => link.addEventListener('click', (event) => {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const target = document.getElementById(link.hash.slice(1));
+  if (target) target.focus({ preventScroll: true });
+  if (mainNav.contains(link)) { menuOpen = false; syncMenu(); }
+}));
+$('.site-header').addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !mobileQuery.matches || !menuOpen) return;
+  event.preventDefault();
+  menuToggle.focus();
+  menuOpen = false; syncMenu();
+});
 mobileQuery.addEventListener('change', () => {
   const focusWasInside = mainNav.contains(document.activeElement);
   menuOpen = false; syncMenu();
