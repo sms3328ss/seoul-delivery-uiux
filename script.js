@@ -144,21 +144,22 @@ function syncCare() {
 }
 deliveryType.addEventListener('change', updateTypeHint);
 specialCare.addEventListener('change', syncCare);
-deliveryForm.addEventListener('input', (event) => { clearFieldError(event.target); updateCounts(); });
-deliveryForm.addEventListener('change', (event) => clearFieldError(event.target));
+deliveryForm.addEventListener('input', (event) => { clearFieldError(event.target); updateCounts(); saveDraft(); });
+deliveryForm.addEventListener('change', (event) => { clearFieldError(event.target); saveDraft(); });
 
 // 4단계 흐름: 검토 진입과 최종 확정 모두 form submit으로 처리
 const stepIds = ['start-step', 'input-step', 'review-step', 'complete-step'];
 const headingIds = ['start-title', 'input-title', 'review-title', 'complete-title'];
 const progressItems = [...document.querySelectorAll('#progress li')];
-function showStep(step) {
+function showStep(step, shouldFocus = true) {
   stepIds.forEach((id, index) => {
     document.getElementById(id).hidden = index !== step;
     if (index === step) progressItems[index].setAttribute('aria-current', 'step');
     else progressItems[index].removeAttribute('aria-current');
   });
   currentStep = step;
-  document.getElementById(headingIds[step]).focus();
+  if (!saving && step !== 3) saveDraft();
+  if (shouldFocus) document.getElementById(headingIds[step]).focus();
 }
 function validateForm() {
   const checks = [
@@ -210,6 +211,48 @@ function setSaveStatus(message, state) {
 
 // localStorage만 사용합니다. 데모 실패는 여기 savePractice의 simulateFailure 분기입니다.
 const STORAGE_KEY = 'seoul-delivery-practice-v1';
+const DRAFT_STORAGE_KEY = 'seoul-delivery-practice-draft-v1';
+function isDraft(data) {
+  return data && typeof data === 'object' && Number.isInteger(data.currentStep) && data.currentStep >= 0 && data.currentStep <= 2 &&
+    typeof data.title === 'string' && data.title.length <= 40 && typeof data.type === 'string' && (data.type === '' || Object.hasOwn(typeLabels, data.type)) &&
+    typeof data.pickup === 'string' && (data.pickup === '' || regions.includes(data.pickup)) && typeof data.destination === 'string' && (data.destination === '' || regions.includes(data.destination)) &&
+    typeof data.email === 'string' && data.email.length <= 100 && typeof data.memo === 'string' && data.memo.length <= 100 &&
+    typeof data.specialCare === 'boolean' && typeof data.careNote === 'string' && data.careNote.length <= 80 && typeof data.emailChecked === 'boolean';
+}
+function saveDraft() {
+  try {
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ ...collectValues(), currentStep, emailChecked: emailCheck.disabled }));
+  } catch (error) {
+    // 작성 중 복구는 저장소가 가능한 브라우저에서만 제공하며, 기존 입력 흐름은 계속 사용할 수 있습니다.
+  }
+}
+function clearDraft() {
+  try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch (error) { /* 저장소 접근 제한 시 무시 */ }
+}
+function restoreDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (raw === null) return;
+    const draft = JSON.parse(raw);
+    if (!isDraft(draft)) return;
+    titleInput.value = draft.title;
+    deliveryType.value = draft.type;
+    pickup.value = draft.pickup;
+    destination.value = draft.destination;
+    emailInput.value = draft.email;
+    memoInput.value = draft.memo;
+    specialCare.checked = draft.specialCare;
+    careNote.value = draft.careNote;
+    syncCare(); updateTypeHint(); updateCounts();
+    if (draft.emailChecked && emailPattern.test(draft.email.trim())) checkEmail();
+    else if (draft.email) setEmailStatus('작성 중: student@example.com 형태의 예시 주소를 입력해 주세요.', emailPattern.test(draft.email.trim()) ? 'success' : 'neutral');
+    if (draft.currentStep === 2) fillReview(collectValues());
+    showStep(draft.currentStep, false);
+  } catch (error) {
+    // 손상된 초안은 화면을 막지 않으며, 새 입력 시 정상 값으로 대체됩니다.
+  }
+}
+
 let records = [];
 let activeFilter = 'all';
 function isRecord(row) {
@@ -272,6 +315,7 @@ deliveryForm.addEventListener('submit', async (event) => {
     await savePractice(data, simulateFailure);
     $('#complete-summary').textContent = '저장 성공: ' + data.title + ' · ' + typeLabels[data.type] + ' · ' + data.pickup + ' → ' + data.destination + '. 배송 연습 내역에서 확인할 수 있습니다.';
     setSaveStatus('저장 성공: 이 브라우저의 연습 내역에 추가했습니다.', 'success');
+    clearDraft();
     showStep(3);
   } catch (error) {
     let message = '로컬 저장에 실패했습니다. 브라우저 저장소 권한·용량·내역 형식을 확인한 뒤 다시 시도해 주세요.';
@@ -296,6 +340,7 @@ $('#restart-button').addEventListener('click', () => {
   setSaveStatus('최종 확정 시 이 브라우저의 연습 내역에 저장합니다.', 'neutral');
   finishButton.disabled = false; finishButton.textContent = '확정하고 연습 내역 저장';
   deliveryForm.removeAttribute('aria-busy');
+  clearDraft();
   activeFilter = 'all'; renderHistory(); showStep(0);
 });
 
@@ -380,4 +425,4 @@ mobileQuery.addEventListener('change', () => {
 });
 window.addEventListener('hashchange', syncCurrentMenu);
 window.addEventListener('popstate', syncCurrentMenu);
-syncCare(); updateTypeHint(); updateCounts(); syncCurrentMenu(); loadRecords();
+syncCare(); updateTypeHint(); updateCounts(); syncCurrentMenu(); loadRecords(); restoreDraft();
