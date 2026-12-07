@@ -38,6 +38,7 @@ function checkEmail() {
   setEmailStatus(valid ? '조건 충족: 이메일 형식입니다. 실제 발송하지 않습니다.' : '오류: 예시 이메일 형식을 확인해 주세요. 예: student@example.com', valid ? 'success' : 'error');
   if (valid) emailInput.value = value;
   else emailInput.focus();
+  saveDraft(); // 확인 상태도 새로고침 후 복구합니다.
   return valid;
 }
 function clearFieldError(field) {
@@ -313,6 +314,8 @@ deliveryForm.addEventListener('submit', async (event) => {
   setSaveStatus('이 브라우저에 저장 중입니다. 잠시 기다려 주세요. 실제 접수는 하지 않습니다.', 'neutral');
   try {
     await savePractice(data, simulateFailure);
+    activeFilter = 'all'; // 이전 필터 때문에 새 내역이 가려지지 않게 합니다.
+    renderHistory();
     $('#complete-summary').textContent = '저장 성공: ' + data.title + ' · ' + typeLabels[data.type] + ' · ' + data.pickup + ' → ' + data.destination + '. 배송 연습 내역에서 확인할 수 있습니다.';
     setSaveStatus('저장 성공: 이 브라우저의 연습 내역에 추가했습니다.', 'success');
     clearDraft();
@@ -426,3 +429,4 @@ mobileQuery.addEventListener('change', () => {
 window.addEventListener('hashchange', syncCurrentMenu);
 window.addEventListener('popstate', syncCurrentMenu);
 syncCare(); updateTypeHint(); updateCounts(); syncCurrentMenu(); loadRecords(); restoreDraft();
+
