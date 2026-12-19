@@ -61,7 +61,10 @@ function resetEmail(shouldFocus) {
   if (shouldFocus) emailInput.focus();
 }
 emailCheck.addEventListener('click', checkEmail);
-$('#email-reset').addEventListener('click', () => resetEmail(true));
+$('#email-reset').addEventListener('click', () => {
+  resetEmail(true);
+  saveDraft(); // 빈 값과 확인 해제 상태를 같이 저장
+});
 emailInput.addEventListener('input', () => {
   clearFieldError(emailInput);
   emailCheck.disabled = false;
@@ -152,14 +155,14 @@ deliveryForm.addEventListener('change', (event) => { clearFieldError(event.targe
 const stepIds = ['start-step', 'input-step', 'review-step', 'complete-step'];
 const headingIds = ['start-title', 'input-title', 'review-title', 'complete-title'];
 const progressItems = [...document.querySelectorAll('#progress li')];
-function showStep(step, shouldFocus = true) {
+function showStep(step, shouldFocus = true, remember = true) {
   stepIds.forEach((id, index) => {
     document.getElementById(id).hidden = index !== step;
     if (index === step) progressItems[index].setAttribute('aria-current', 'step');
     else progressItems[index].removeAttribute('aria-current');
   });
   currentStep = step;
-  if (!saving && step !== 3) saveDraft();
+  if (remember && !saving && step !== 3) saveDraft();
   if (shouldFocus) document.getElementById(headingIds[step]).focus();
 }
 function validateForm() {
@@ -181,9 +184,13 @@ function validateForm() {
     const descriptions = new Set((errorField.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
     descriptions.add(formError.id);
     errorField.setAttribute('aria-describedby', [...descriptions].join(' '));
+    // 좁은 화면에서도 오류 문구와 고쳐야 할 입력칸을 함께 보여 준다.
+    const anchor = errorField === emailInput ? emailStatus : errorField;
+    anchor.after(formError);
     formError.hidden = false;
     formError.textContent = '오류: ' + invalid[2];
-    errorField.focus();
+    errorField.focus({ preventScroll: true });
+    errorField.scrollIntoView({ block: 'center', behavior: 'instant' });
     return false;
   }
   if (errorField) clearFieldError(errorField);
@@ -245,7 +252,11 @@ function restoreDraft() {
     specialCare.checked = draft.specialCare;
     careNote.value = draft.careNote;
     syncCare(); updateTypeHint(); updateCounts();
-    if (draft.emailChecked && emailPattern.test(draft.email.trim())) checkEmail();
+    if (draft.emailChecked && emailPattern.test(draft.email.trim())) {
+      // 복원하는 중에 아직 비어 있는 단계 정보를 덮어쓰지 않는다.
+      currentStep = draft.currentStep;
+      checkEmail();
+    }
     else if (draft.email) setEmailStatus('작성 중: student@example.com 형태의 예시 주소를 입력해 주세요.', emailPattern.test(draft.email.trim()) ? 'success' : 'neutral');
     if (draft.currentStep === 2) fillReview(collectValues());
     showStep(draft.currentStep, false);
@@ -344,7 +355,11 @@ $('#restart-button').addEventListener('click', () => {
   finishButton.disabled = false; finishButton.textContent = '확정하고 연습 내역 저장';
   deliveryForm.removeAttribute('aria-busy');
   clearDraft();
-  activeFilter = 'all'; renderHistory(); showStep(0);
+  activeFilter = 'all'; renderHistory();
+  // 내역을 보고 다시 시작해도 메뉴와 화면이 같은 곳을 가리키게 한다.
+  if (location.hash !== '#practice') history.replaceState(null, '', '#practice');
+  syncCurrentMenu();
+  showStep(0, true, false);
 });
 
 // 10주차: DOM textContent로만 사용자 입력을 출력합니다.
